@@ -63,7 +63,7 @@ GPIO_InitStruct.Pull = GPIO_PULLUP;   // F1 출력 모드에서는 HAL이 사용
 
 - **왜 CLK·DIO 모두 Open-Drain인가**
   - DIO: ACK 비트에서 TM1637이 DIO를 Low로 구동하므로, MCU는 라인을 놓아야(High-Z) 충돌 없이 읽을 수 있습니다.
-  - CLK: TM1637은 5 V로 동작해 V<sub>IH</sub> = 0.7 × VDD입니다 (TM1637 데이터시트 p.14). Push-Pull 3.3 V로는 부족해서, High를 모듈의 10 kΩ 풀업이 5 V로 만들게 했습니다. 실측 CLK High 4.909 V ([02_hardware.md](02_hardware.md) 4-1절, [06_testing_and_results.md](06_testing_and_results.md) 2-4절).
+  - CLK: TM1637은 5 V로 동작해 V<sub>IH</sub> = 0.7 × VDD입니다 (TM1637 데이터시트 p.14). Push-Pull 3.3 V로는 부족해서, High를 모듈의 10 kΩ 풀업이 5 V로 만들게 했습니다. 실측 CLK High 4.909 V ([02_hardware.md](02_hardware.md) 4-1절, [06_testing_and_results.md](06_testing_and_results.md) 2-4절). 통신 중에는 모듈의 RC 때문에 천천히 올라가므로, 펌웨어가 CLK High를 250 µs 유지합니다 (통신 중 실측 4.56 V, [05 문서 3장](05_troubleshooting.md)).
 - 핀 속도 `GPIO_SPEED_FREQ_HIGH`는 F1에서 MODE=11(최대 50 MHz 슬루) 설정입니다.
 
 ## 4. I2C1 (BH1750)

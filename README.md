@@ -24,7 +24,7 @@
 
 | 요구사항 검증 | 고장 주입 시험 | 실제 디버깅 사례 | Flash / RAM |
 |:---:|:---:|:---:|:---:|
-| **8 / 8 통과** | **3건**<br><sub>일부러 선을 빼고 전원을 끊어 오류 감지 확인</sub> | **2건** | **30 % / 13 %** |
+| **8 / 8 통과** | **3건**<br><sub>일부러 선을 빼고 전원을 끊어 오류 감지 확인</sub> | **3건** | **30 % / 13 %** |
 
 ---
 
@@ -99,6 +99,12 @@
 
 **② 책상 위에서 고도 −42.7 m** · 로그 기압을 공식에 직접 넣어 같은 값 재현 → 계산은 정상, 기준 기압이 1013.25 hPa 기본값 → 부팅 시 첫 측정(max 43.2 ms → 50 ms 대기)을 기준으로 0점 설정 → ③ 고도 데모의 '다른 측정' 그래프처럼 0 m에서 시작
 
+**③ TM1637 클럭이 2.2 V에서 끊김 — 오실로스코프로 발견** · 멀티미터로는 CLK High 4.909 V(쉬고 있을 때)였지만, 통신 중 파형을 보니 High 기준 3.42 V에 못 미침 → 풀업 10 kΩ 실측 + 상승 시간으로 모듈 커패시터 약 12 nF 역산(회로도 100 pF) → NOP 지연을 DWT 사이클 카운터로 바꾸고 CLK High 250 µs 유지 → 통신 중 4.56 V
+
+| 수정 전: High 66 µs, 약 2.2 V | 수정 후: High 252 µs | 수정 후: 꼭대기 4.56 V |
+|:---:|:---:|:---:|
+| <img src="docs/images/troubleshooting/13_scope_tm1637_clk_high_66us.jpg" width="220"> | <img src="docs/images/troubleshooting/15_scope_tm1637_after_high_252us.jpg" width="220"> | <img src="docs/images/troubleshooting/16_scope_tm1637_after_peak_4v56.jpg" width="220"> |
+
 → 디버깅 과정, 측정 사진, 리뷰 이슈: [05_troubleshooting.md](docs/05_troubleshooting.md)
 
 ## 검증 증거
@@ -121,5 +127,5 @@
 | [02 하드웨어](docs/02_hardware.md) | 용어 풀이, 핀 연결표, 통신 방식별 신호, 3.3 V ↔ 5 V 연결, 풀업 저항 실측 |
 | [03 CubeMX 설정](docs/03_cubemx_configuration.md) | 클럭, GPIO, I2C·SPI·UART 설정과 레지스터 계산 |
 | [04 펌웨어 구현](docs/04_firmware_implementation.md) | 핵심 구현 5가지, 소스 구성, HAL → 레지스터 → 신호 추적, 실제 로그 |
-| [05 트러블슈팅](docs/05_troubleshooting.md) | 실제 디버깅 2건(SPI 오배선, 고도 기준값), 설계 대응, 리뷰 이슈 |
-| [06 테스트 결과](docs/06_testing_and_results.md) | 검증 매트릭스, 고장 주입 3건, 레지스터·멀티미터 확인, 리소스 |
+| [05 트러블슈팅](docs/05_troubleshooting.md) | 실제 디버깅 3건(SPI 오배선, 고도 기준값, TM1637 클럭 전압), 설계 대응, 리뷰 이슈 |
+| [06 테스트 결과](docs/06_testing_and_results.md) | 검증 매트릭스, 고장 주입 3건, 레지스터·멀티미터·오실로스코프 확인, 리소스 |

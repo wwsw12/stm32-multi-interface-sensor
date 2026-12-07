@@ -163,13 +163,15 @@
 
 ## 4. 타이밍 (계산값과 레지스터 확인)
 
-파형 측정은 오실로스코프 고장으로 하지 못했습니다. 대신 디버거로 **주변장치 레지스터(SFR) 값**을 읽어, 코드 설정이 하드웨어에 의도대로 들어갔는지 확인했습니다.
+처음에는 오실로스코프 고장으로 파형을 재지 못해, 디버거로 **주변장치 레지스터(SFR) 값**을 읽어 코드 설정이 하드웨어에 의도대로 들어갔는지 확인했습니다. 이후 오실로스코프(Tektronix TDS2012, ×10 프로브)로 **I2C와 TM1637 파형을 실측**해 아래 표에 추가했습니다 (2026-12-07). SPI 파형은 [05 문서 1장](05_troubleshooting.md)에 있습니다.
 
 | 항목 | 계산값 | 산출 근거 | 확인 |
 |---|---|---|---|
 | SPI SCK | 8 MHz, Mode 3 (1 바이트 = 1 µs) | PCLK2 64 MHz ÷ 8 | ✅ `SPI1->CR1` = **0x0357** (BR = 010 → ÷8, CPOL = 1, CPHA = 1, MSTR = 1, SPE = 1, SSM·SSI = 1) [디버거] — RM0008 25.5.1, p.742 |
 | I2C SCL | 100 kHz | PCLK1 32 MHz ÷ (2 × CCR 160) ([03 문서](03_cubemx_configuration.md) 4절) | ✅ `I2C1->CR2` FREQ = **0x20** (32 MHz), `CCR` = **0xA0** (160, F/S = 0 → Standard mode), `TRISE` = **0x21** (33), `CR1` = 0x1 (PE = 1) [디버거] — RM0008 26.6.8 p.781, 26.6.9 p.782 |
 | UART 보레이트 | 115,108 bps (오차 약 −0.08 %) | 32 MHz ÷ (16 × 17.375), BRR = 0x116 | ✅ `USART2->BRR` = **0x116** (DIV_Mantissa 17, DIV_Fraction 6), `CR1` = 0x200C (UE, TE, RE = 1) [디버거] — RM0008 27.6.3 p.820 · 로그 정상 수신 |
+| I2C 실제 파형 | SCL 주기 10 µs, 조도 읽기 1회(주소 + 2바이트) 약 280 µs | 100 kHz × 클럭 27개 + START/STOP | ✅ [오실로스코프] SCL 주기 약 10 µs, START → STOP **288 µs** (커서), 주소 바이트 **0x47**(0x23 읽기) + ACK |
+| TM1637 CLK High | 250 µs, 4.0 V 이상 | DWT 지연 `TM1637_CLK_HIGH_US`, 실측 τ에서 계산 ([05 문서 3장](05_troubleshooting.md)) | ✅ [오실로스코프] **252 µs**, 꼭대기 **4.56 V** (수정 전 66 µs · 약 2.2 V) |
 | UART 1줄 전송 시간 | 약 7.9 ms (blocking) | 약 91 B × 10 bit ÷ 115,108 bps | [계산] |
 | BMP280 측정 시간 | typ 37.5 / max 43.2 ms | 데이터시트 Table 13 (×16 / ×2) | — |
 | BH1750 측정 시간 | typ 120 / max 180 ms | BH1750FVI 데이터시트 p.2 | — |
@@ -178,6 +180,12 @@
 | SPI1 | I2C1 | USART2 |
 |---|---|---|
 | <img src="images/testing/04_sfr_spi1_cr1.png" width="300"> | <img src="images/testing/07_sfr_i2c1.png" width="300"> | <img src="images/testing/08_sfr_usart2.png" width="300"> |
+
+| I2C SCL(하늘색)·SDA(노랑), 50 µs/div | I2C SDA만, 1 V/div — START → STOP 288 µs | TM1637 CLK 수정 후 꼭대기 4.56 V |
+|:---:|:---:|:---:|
+| <img src="images/troubleshooting/17_scope_i2c_scl_sda.jpg" width="240"> | <img src="images/troubleshooting/18_scope_i2c_sda_288us.jpg" width="240"> | <img src="images/troubleshooting/16_scope_tm1637_after_peak_4v56.jpg" width="240"> |
+
+<sub>첫 번째 사진의 CH1(SDA) 전압 눈금은 프로브 스위치(×1)와 채널 설정(×10)이 맞지 않아 10배로 표시된 상태라 **타이밍과 비트 모양만** 봅니다. 두 번째 사진은 프로브를 ×10으로 맞춘 뒤 찍은 것으로 SDA High ≈ 3.3 V입니다.</sub>
 
 > 레지스터 값은 `main.c`의 `while (1)` 첫 줄에 중단점을 걸어, 모든 초기화와 첫 통신이 끝난 뒤 읽었습니다. 세 주변장치 모두 **RM0008 레지스터 정의와 클럭 설정으로 계산한 기대값과 일치**했습니다.
 
@@ -198,14 +206,16 @@
 ## 6. 한계
 
 1. 모든 통신이 **blocking 폴링**입니다. UART 1줄(약 8 ms) 전송 동안 CPU가 기다립니다. 인터럽트/DMA는 쓰지 않았습니다.
-2. 클럭이 HSE가 아닌 **HSI** 기반이라, 온도에 따른 클럭 오차가 UART 보레이트 여유를 줄입니다.
-3. 센서 절대값(온도·기압·조도)은 기준 장비와 비교하지 않았습니다. 이 프로젝트는 **상대 변화와 통신·표시 동작 검증**이 목표입니다.
+2. TM1637 표시 갱신이 **1회 약 35 ms(계산)** 동안 메인 루프를 멈춥니다. 모듈 커패시터 때문에 클럭을 느리게(비트당 약 510 µs) 보내야 하기 때문입니다 ([05 문서 3장](05_troubleshooting.md)). 표시는 기압 정수가 바뀔 때만 갱신하므로 자주 생기지는 않습니다.
+3. 클럭이 HSE가 아닌 **HSI** 기반이라, 온도에 따른 클럭 오차가 UART 보레이트 여유를 줄입니다.
+4. 센서 절대값(온도·기압·조도)은 기준 장비와 비교하지 않았습니다. 이 프로젝트는 **상대 변화와 통신·표시 동작 검증**이 목표입니다.
 
 ## 7. 개선 계획
 
 | 우선순위 | 개선 | 기대 효과 |
 |---|---|---|
 | 중 | UART TX를 `HAL_UART_Transmit_IT/DMA` 또는 링버퍼로 전환 | CPU blocking 제거 |
+| 중 | TM1637 모듈의 CLK·DIO 커패시터를 회로도 값(100 pF)으로 교체 → 지연을 다시 짧게 | 표시 갱신 35 ms → 수 ms, 근본 원인 해결 ([05 문서 3장](05_troubleshooting.md)) |
 | 낮음 | 미사용 TM1637 API 활용(온도 소수점 표시 등) 또는 제거 | 코드 정리 |
 
 ## 8. 재현 방법

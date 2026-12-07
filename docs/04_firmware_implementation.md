@@ -8,7 +8,7 @@
 
 3. **SPI 레지스터 접근 규약** — Read는 주소 bit7=1, Write는 bit7=0, CS를 소프트웨어(GPIO)로 제어 (`BMP280_SPI_ReadRegs/WriteReg`)
 
-4. **TM1637 비트뱅잉** — LSB-first 8bit 전송 + 9번째 클럭 ACK 샘플링. CLK·DIO를 모두 Open-Drain으로 두고 High는 모듈의 5 V 풀업이 만들게 하여, ACK 입력 시 핀 충돌을 막고 TM1637 V<sub>IH</sub>(3.5 V)를 만족 (`tm1637.c`, [02_hardware.md](02_hardware.md) 4-1절)
+4. **TM1637 비트뱅잉** — LSB-first 8bit 전송 + 9번째 클럭 ACK 샘플링. CLK·DIO를 모두 Open-Drain으로 두고 High는 모듈의 5 V 풀업이 만들게 하여, ACK 입력 시 핀 충돌을 막고 TM1637 V<sub>IH</sub>(3.5 V)를 만족. 지연은 DWT 사이클 카운터로 만들고 CLK High를 250 µs 유지해, 모듈의 느린 RC에서도 통신 중 4.56 V까지 올라감 (`tm1637.c`, [02_hardware.md](02_hardware.md) 4-1절, [05 문서 3장](05_troubleshooting.md))
 
 5. **불필요한 버스 트랜잭션 제거** — 기압 정수값이 바뀔 때만 TM1637 갱신, UART는 캐시된 값 출력
 

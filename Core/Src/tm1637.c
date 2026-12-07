@@ -32,14 +32,35 @@ static uint8_t _currentBrightness = 7;
 static bool    _isDisplayOn       = true;
 static uint8_t _displayBuffer[4]  = {0x00, 0x00, 0x00, 0x00};
 
-#define TM1637_BIT_DELAY_US  25  // RC 필터 충전 보장 딜레이 (25us)
+/*
+ * 타이밍 (오실로스코프 실측 기반, docs/05 실제 사례 2)
+ * - CLK·DIO는 Open-Drain + 모듈 풀업(실측 10 kΩ)이라 High로 올라가는 속도가 RC로 정해짐.
+ *   실측 τ ≈ 110~130 µs (모듈 커패시터가 회로도 100 pF보다 훨씬 큼, 역산 약 11~13 nF).
+ * - 4.0 V(TM1637 VIH 3.42 V + 여유)까지: τ × ln(4.94 / 0.94) ≈ 1.66τ ≈ 210 µs → 250 µs로 기다림.
+ * - Low로 내리는 것은 MCU가 직접 당기므로 빠름 → 짧게.
+ */
+#define TM1637_EDGE_US       10U   // 선을 Low로 내린 뒤 기다리는 시간
+#define TM1637_DIO_SETUP_US  250U  // DIO를 바꾼 뒤 CLK를 올리기 전 (DIO가 High로 올라갈 시간)
+#define TM1637_CLK_HIGH_US   250U  // CLK를 올린 뒤 (CLK가 4 V 이상 올라갈 시간)
+
+/*
+ * DWT 사이클 카운터로 µs 지연.
+ * 이전 NOP 반복(us × 16회)은 -O0에서 반복 1회가 약 10.6 사이클이라 25 µs 요청이 실측 66 µs였음.
+ * CYCCNT는 CPU 클럭마다 1 증가하므로 최적화 옵션과 상관없이 정확함 (core_cm3.h DWT_Type).
+ */
+static void TM1637_DelayInit(void)
+{
+    CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk; // DWT 블록 사용 허가
+    DWT->CYCCNT = 0;
+    DWT->CTRL  |= DWT_CTRL_CYCCNTENA_Msk;           // 사이클 카운터 시작
+}
 
 static void TM1637_DelayUs(uint32_t us)
 {
-    volatile uint32_t count = us * 16;
-    while (count--)
+    uint32_t start = DWT->CYCCNT;
+    uint32_t ticks = us * (SystemCoreClock / 1000000U); // 64 MHz → 1 µs = 64 사이클
+    while ((DWT->CYCCNT - start) < ticks)                // 뺄셈 비교라 카운터 넘침에도 안전
     {
-        __NOP();
     }
 }
 
@@ -70,24 +91,26 @@ static inline uint8_t DIO_Read(void)
 
 static void TM1637_Start(void)
 {
+    // START: CLK High 동안 DIO가 High → Low
     DIO_High();
     CLK_High();
-    TM1637_DelayUs(TM1637_BIT_DELAY_US);
+    TM1637_DelayUs(TM1637_CLK_HIGH_US);   // 두 선이 풀업으로 High까지 올라갈 시간
 
     DIO_Low();
-    TM1637_DelayUs(TM1637_BIT_DELAY_US);
+    TM1637_DelayUs(TM1637_EDGE_US);
 }
 
 static void TM1637_Stop(void)
 {
+    // STOP: CLK High 동안 DIO가 Low → High
     DIO_Low();
-    TM1637_DelayUs(TM1637_BIT_DELAY_US);
+    TM1637_DelayUs(TM1637_EDGE_US);
 
     CLK_High();
-    TM1637_DelayUs(TM1637_BIT_DELAY_US);
+    TM1637_DelayUs(TM1637_CLK_HIGH_US);
 
     DIO_High();
-    TM1637_DelayUs(TM1637_BIT_DELAY_US);
+    TM1637_DelayUs(TM1637_DIO_SETUP_US);  // DIO가 High까지 올라가야 STOP으로 인식
 }
 
 static bool TM1637_WriteByte(uint8_t data)
@@ -95,7 +118,7 @@ static bool TM1637_WriteByte(uint8_t data)
     for (uint8_t i = 0; i < 8; i++)
     {
         CLK_Low();
-        TM1637_DelayUs(TM1637_BIT_DELAY_US);
+        TM1637_DelayUs(TM1637_EDGE_US);
 
         if (data & 0x01)
         {
@@ -105,25 +128,25 @@ static bool TM1637_WriteByte(uint8_t data)
         {
             DIO_Low();
         }
-        TM1637_DelayUs(TM1637_BIT_DELAY_US);
+        TM1637_DelayUs(TM1637_DIO_SETUP_US); // CLK 상승 전에 DIO 레벨 확정
 
         CLK_High();
-        TM1637_DelayUs(TM1637_BIT_DELAY_US);
+        TM1637_DelayUs(TM1637_CLK_HIGH_US);  // CLK가 VIH 이상 올라갈 시간
 
         data >>= 1;
     }
 
-    // 9번째 클럭: ACK 수신
+    // 9번째 클럭: ACK 수신 (TM1637이 DIO를 Low로 당김)
     CLK_Low();
     DIO_High();
-    TM1637_DelayUs(TM1637_BIT_DELAY_US);
+    TM1637_DelayUs(TM1637_DIO_SETUP_US);
 
     CLK_High();
-    TM1637_DelayUs(TM1637_BIT_DELAY_US);
+    TM1637_DelayUs(TM1637_CLK_HIGH_US);
 
     uint8_t ack = DIO_Read();
     CLK_Low();
-    TM1637_DelayUs(TM1637_BIT_DELAY_US);
+    TM1637_DelayUs(TM1637_EDGE_US);
 
     return (ack == 0);
 }
@@ -138,6 +161,7 @@ static void TM1637_UpdateControl(void)
 
 void TM1637_Init(void)
 {
+    TM1637_DelayInit();   // 첫 통신 전에 DWT 사이클 카운터 시작
     CLK_High();
     DIO_High();
     _currentBrightness = 7;
